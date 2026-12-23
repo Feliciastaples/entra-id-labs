@@ -4,9 +4,10 @@
 Rebuild the identity setup from my Okta labs in Microsoft Entra ID.
 The first lab bulk-creates nine fictional users (Hey Arnold
 characters) for a fictional company, P.S. 118 Digital, and organizes
-them into department groups. Later labs cover SAML SSO to Salesforce,
-dynamic groups, Conditional Access, and delegated administration, so
-each one can be compared with the Okta version.
+them into department groups. The second connects Entra ID to
+Salesforce with SAML single sign-on. Later labs cover dynamic groups,
+Conditional Access, and delegated administration, so each one can be
+compared with the Okta version.
 
 My Okta labs are here:
 [okta-bulk-import](https://github.com/Feliciastaples/okta-bulk-import)
@@ -91,7 +92,99 @@ with **+ Add members**, which opens a separate picker that searches
 the whole directory. After using that, each user showed up and I could
 select them.
 
-## Okta vs. Entra, so far
+## Lab 2: SAML SSO to Salesforce
+Connected Entra ID to the same Salesforce Developer Edition org I used
+in the Okta labs, so a user can sign in to Salesforce through Entra.
+This is the Entra version of Okta Part 3.
+
+### Before changing anything
+Salesforce's My Domain login page already used an Okta SAML setting
+from the earlier labs, and that Okta org has since expired. Before
+adding a new login method I checked that the Login Form option was
+still enabled, so a SAML mistake couldn't lock me out of the org.
+
+![Salesforce authentication config, before](screenshots/14-salesforce-auth-config-before.png)
+
+### Entra side
+Added the Salesforce app from the gallery under Enterprise
+applications and set up SAML single sign-on. The Basic SAML
+Configuration uses my Salesforce My Domain URL in all three fields,
+with `https://` and no trailing slash.
+
+| Entra field | Value |
+|---|---|
+| Identifier (Entity ID) | `https://<my-domain>.my.salesforce.com` |
+| Reply URL (ACS) | `https://<my-domain>.my.salesforce.com` |
+| Sign on URL | `https://<my-domain>.my.salesforce.com` |
+
+I used a placeholder for the domain, because the real value is my
+org's address.
+
+![Entra Salesforce app created](screenshots/15-entra-salesforce-app-created.png)
+![Basic SAML configuration](screenshots/16-entra-saml-basic-config.png)
+
+Then downloaded the Federation Metadata XML from the SAML
+Certificates section. The file contains the tenant ID, so it is not
+in this repo.
+
+![SAML certificates](screenshots/17-entra-saml-certificates.png)
+
+### Salesforce side
+In Setup > Single Sign-On Settings, I turned on SAML, chose New from
+Metadata File, and uploaded the Entra XML. The new setting is named
+EntraID. Salesforce reads the identity from the Federation ID field,
+in the NameIdentifier element of the Subject statement. The Entity ID
+has to match the Identifier I entered in Entra exactly.
+
+![Salesforce SAML setting](screenshots/18-salesforce-saml-setting.png)
+
+Then added EntraID as an authentication service on the My Domain login
+page, and kept Login Form checked.
+
+![Authentication config, after](screenshots/19-salesforce-auth-config-after.png)
+
+### Matching the user
+Entra sends the user's `userPrincipalName` as the Name ID, in Email
+address format.
+
+![Name ID claim](screenshots/21-entra-name-id-claim.png)
+
+Salesforce finds the user by comparing that value with the Federation
+ID on the user record, and the match is case-sensitive. I set Rhonda
+Lloyd's Federation ID to her Entra username.
+
+![Rhonda's Federation ID](screenshots/20-salesforce-rhonda-federation-id.png)
+
+### Finding: group assignment is blocked on the free tier
+In the Okta labs I gave Salesforce access to the Sales group. In Entra
+I tried the same, and the Add Assignment page showed a banner saying
+groups are not available for assignment because of the tenant's plan
+level.
+
+![Group assignment blocked](screenshots/22a-entra-group-assignment-blocked.png)
+
+So I assigned Rhonda individually, with the Standard User role. This is
+the kind of assignment that caused the leftover access in Okta Part 4,
+where a direct assignment survived a department change. It was the only
+option on the free tier. Once the licensed features are available, I
+plan to switch the app to the Sales group.
+
+![Rhonda assigned](screenshots/22b-entra-rhonda-assigned.png)
+
+### Test
+Signed in as Rhonda in a private window at the My Apps portal. The
+Salesforce tile appeared on her dashboard, and opening it loaded
+Salesforce as Rhonda, with no separate Salesforce password.
+
+![Rhonda's My Apps dashboard with the Salesforce tile](screenshots/23-salesforce-sso-success.png)
+![Salesforce Seller Home signed in as Rhonda](screenshots/23a-salesforce-sso-success.png)
+### Cleanup
+After the test I removed the old Okta service from the My Domain login
+page and left Login Form and EntraID enabled.
+
+![Authentication config, final](screenshots/26-salesforce-auth-config-final.png)
+
+## Okta vs. Entra
 
 | Task | Okta | Entra ID |
 |---|---|---|
@@ -100,6 +193,9 @@ select them.
 | Login name | Could be any email, including example.com | Has to use a domain verified in the tenant |
 | Groups | Assigned by hand, then automated with group rules | Assigned by hand, with dynamic groups planned |
 | Department attribute | Mapped from the CSV | Mapped from the CSV |
+| SAML metadata | Metadata from the Okta app | Federation Metadata XML downloaded from the Entra app |
+| Identity match in Salesforce | Okta username had to match the Salesforce username | Federation ID had to match the Name ID, which is the userPrincipalName |
+| Giving a group app access | Worked on the trial | Blocked on the free tier |
 
 Assigned groups work the same in both platforms: changing a user's
 department doesn't move them between groups.
@@ -115,9 +211,23 @@ department doesn't move them between groups.
   attribute.
 - A separate public CSV with a placeholder domain and a redacted
   password lets the data be published without exposing the tenant.
+- The group's member search only filters current members. Adding
+  people uses a separate picker.
+- For Salesforce SAML, the Entity ID in Salesforce has to match the
+  Identifier in Entra exactly.
+- Salesforce matches the SAML Name ID to the Federation ID field, and
+  the match is case-sensitive.
+- Group assignment to an enterprise app is not available on the free
+  tier, so access had to be given to individual users.
+- Keeping the Login Form option on while testing SAML protects against
+  locking yourself out.
+- The login can be checked in two places: Salesforce Login History and
+  the Entra sign-in log.
+- Metadata XML files contain tenant details and should not be
+  committed.
 
 ## Next
-- SAML SSO to Salesforce with group assignment
 - Dynamic groups and a department mover test
+- Switch the Salesforce app to the Sales group assignment
 - Conditional Access requiring MFA for Sales
 - Delegated administration with an administrative unit
